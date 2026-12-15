@@ -28,7 +28,8 @@ ROOT = Path(__file__).resolve().parent.parent
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-SSH = "ic618"
+import vm_ssh  # noqa: E402
+SSH = vm_ssh.host()  # 自动选择可达的 VM（ic618 / ic618-local）
 VM_HOME = "/home/IC"
 CREATE_NO_WINDOW = 0x08000000
 SUBKW = {"creationflags": CREATE_NO_WINDOW} if os.name == "nt" else {}

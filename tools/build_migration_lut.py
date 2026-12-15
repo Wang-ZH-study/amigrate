@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python
+#!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """构建"迁移版"器件 LUT（工单 05.3/05.4）。
 
@@ -28,7 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-VN = "ic618"
+import vm_ssh  # noqa: E402
+VN = vm_ssh.host()  # 自动选择可达的 VM（ic618 / ic618-local）
 K_B = 1.380649e-23
 T_K = 300.0
 GAMMA = 2.0 / 3.0

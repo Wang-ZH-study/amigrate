@@ -29,6 +29,6 @@ srm_vus_min = 10.0
 power_uw_max = 1000.0
 
 [vm]
-ssh_host = "ic618"
+ssh_host = "ic618-local"   # 本机 VM；如切到另一台电脑用 ic618（vm_ssh.py 会自动探测）
 spectre = "/opt/eda/cadence/SPECTRE181/bin/spectre"
 pdk_root = "/home/IC/Tech"
