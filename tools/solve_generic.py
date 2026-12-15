@@ -65,6 +65,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--out", type=Path, default=ROOT / "runs" / "2026-11-27-generic" / "solve")
     ap.add_argument("--src-lib", default=None, help="源原理图库（默认取 cfg/src_lib 或 weekfour_last）")
     ap.add_argument("--src-cell", default=None, help="源原理图名（默认取 cfg/src_cell 或 OPA_D）")
+    ap.add_argument("--from-lib", default="smic18ee",
+                    help="源器件所在的 OA 库（conv.config 的 fromLib，如 smic18ee）")
     ap.add_argument("--tgt-lib", default="smic13mmrf_1233",
                     help="目标器件 OA 库：13mmrf 用 smic13mmrf_1233，TSMC 用 tsmcN65")
     ap.add_argument("--out-lib", default="port_pilot", help="输出原理图所在库")
@@ -121,18 +123,36 @@ def main(argv: list[str]) -> int:
         w.writeheader()
         w.writerows(rows)
 
-    # conv.config：源 master → 目标 master（只写有尺寸的器件）
+    # conv.config：abConvertComponentParams 要求的 SKILL 列表格式
+    #   ((nil fromLib "smic18ee" fromCell "n18e2r" toLib "tsmcN65" toCell "nch_33"
+    #         runCallbacks t params (("w" "w") ("l" "l") ("fingers" "fingers") ("m" "m"))))
     src_masters = sorted({r["src_master"] for r in rows if r.get("status") == "ok"})
-    conv_lines = ["# source_master target_cell target_master convert_params"]
-    for m in src_masters:
+    conv_lines = [";; conv.config —— 由 solve_generic.py 生成（abConvertComponentParams 格式）", "("]
+    for i, m in enumerate(src_masters):
         tgt = next(r for r in rows if r["src_master"] == m)["tgt_master"]
-        conv_lines.append(f'{m} {a.tgt_lib} {tgt} "w l fingers m"')
+        conv_lines += [
+            "  (nil",
+            f'   fromLib   "{a.from_lib}"',
+            f'   fromCell  "{m}"',
+            f'   toLib     "{a.tgt_lib}"',
+            f'   toCell    "{tgt}"',
+            "   runCallbacks nil",
+            '   params (',
+            '     ("w" "w")',
+            '     ("l" "l")',
+            '     ("fingers" "fingers")',
+            '     ("m" "m")',
+            "   )",
+            "  )",
+        ]
+    conv_lines.append(")")
     (a.out / "conv.config").write_text("\n".join(conv_lines) + "\n", encoding="utf-8")
 
     # SKILL 脚本：复制 cellview → 换器件 → 写尺寸（与已验证 pilot7 流程一致）
     good = [r for r in rows if r.get("status") == "ok"]
     il = [
         ";; generic_convert.il —— 由 solve_generic.py 生成（源→目标 复制 + 换器件 + 写尺寸）",
+        '(load "/tmp/abConvertComponentParams.il")',
         f'(setq src (dbOpenCellViewByType "{a.src_lib}" '
         f'"{a.src_cell}" "schematic" "schematic" "r"))',
         f'(setq dst (dbCopyCellView src "{a.out_lib}" "{a.out_cell}" "schematic"))',
@@ -148,7 +168,9 @@ def main(argv: list[str]) -> int:
         "    (setq inst nil)",
         "    (foreach i dst~>instances (when (equal i~>name (car row)) (setq inst i)))",
         "    (when inst",
-        "      (setq W (cadr row) L (caddr row) nf (cadddr row))",
+        "      (setq W (caddr row))",
+        "      (setq L (cadddr row))",
+        "      (setq nf (car (cddddr row)))",
         '      (dbReplaceProp inst "w" \'string (sprintf nil "%.3fu" W))',
         '      (dbReplaceProp inst "l" \'string (sprintf nil "%.3fu" L))',
         '      (dbReplaceProp inst "fingers" \'string (sprintf nil "%d" nf))',

@@ -87,3 +87,22 @@ PROCESS : 65nm Mixed Signal RF SALICIDE Low-K IMD (1.2/2.5/over-drive 3.3V) (CRN
 - 3.3V 基线只是"尺寸沿用 1.8V 版本"的粗糙版本：op 能收敛（8 器件全解出），但 p33 器件的 Aint 只有 ~20dB（1.8V 的 p18 是 ~45dB），说明需要按 3.3V 重新设计/加 L 才能得到好结果；
 - 换了源网表后，**不要勾"快速验证"**——快速模式会复用旧的约束表/器件表；
 - 源网表变化后，重新跑 `tools/source_constraints.py --net <新网表>` 即可刷新约束。
+
+## 8. 生成 TSMC 原理图（2026-12-15 实测）
+
+用 1.8V 源网表（`n18e2r/p18e2r`）+ 目标 `nch_33/pch_33` 跑通用迁移后，网页版会自动执行 SKILL，生成
+`port_pilot/OPA_D_tsmc33f`；回读结果 8/8：
+
+| inst | master | w | l |
+|---|---|---|---|
+| M6 | tsmcN65/nch_33 | 34.990u | 0.500u |
+| M4 | tsmcN65/nch_33 | 1.480u | 0.500u |
+| M3 | tsmcN65/nch_33 | 1.495u | 0.500u |
+| M7 | tsmcN65/pch_33 | 35.576u | 0.500u |
+| M8 | tsmcN65/pch_33 | 25.163u | 0.500u |
+| M2 | tsmcN65/pch_33 | 9.936u | 0.500u |
+| M1 | tsmcN65/pch_33 | 10.037u | 0.500u |
+| M5 | tsmcN65/pch_33 | 19.973u | 0.500u |
+
+前提：`abConvertComponentParams.il` 部署到 `/tmp/`、`conv.config` 为 SKILL 列表格式且 `runCallbacks nil`。
+若用 3.3V 源网表（n33e2r/p33e2r）提约束，复制的是 1.8V 原理图（n18e2r/p18e2r），需要先把两者器件统一。

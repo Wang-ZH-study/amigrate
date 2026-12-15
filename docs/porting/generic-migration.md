@@ -113,3 +113,39 @@ python tools/generic_flow.py --cfg "runs/2026-12-15-tsmc/discover/TSMC-65nm(OA).
 - SKILL 执行需在 Virtuoso 里跑（`timeout 180 virtuoso -nograph < generic_convert.il`），
   并确认 `tsmcN65` 库里存在 `nch_18/pch_18` 单元；
 - 注意：现有 PVT/蒙卡网表生成器仍写死 13mmrf 模型 include，TSMC 的验收仿真要按 `toplevel.scs section=tt_lib` 重新生成测试台。
+
+## 8. 生成原理图：在 VM 上执行 SKILL（2026-12-15 已打通）
+
+通用迁移原先只产出 `generic_convert.il`，不会真正生成原理图；现在流程最后会自动执行：
+
+1. 部署 `research/attachments/abConvertComponentParams.il` → VM `/tmp/abConvertComponentParams.il`（Cadence 公共 SKILL 工具；**不部署会报 `undefined function - abConvertComponentParams`**）；
+2. 上传 `conv.config` 与 `generic_convert.il` 到 VM `/tmp/genconv-<ts>/`，并把 il 里的 conv 路径改成 VM 路径；
+3. 先删除同名目标 cell（否则 `dbCopyCellView` 失败），再 `timeout 180 virtuoso -nograph < generic_convert.il`；
+4. 回读目标 cell，打印 8 个 MOS 的 master 与尺寸作为验收。
+
+**`conv.config` 必须是 abConvert 要求的 SKILL 列表格式**（不是 4 列文本）：
+
+```skill
+(
+  (nil
+   fromLib   "smic18ee"
+   fromCell  "n18e2r"
+   toLib     "tsmcN65"
+   toCell    "nch_33"
+   runCallbacks nil
+   params (("w" "w") ("l" "l") ("fingers" "fingers") ("m" "m"))
+  )
+)
+```
+
+注意 `runCallbacks nil`：`t` 会调用 `abInvokeInstCdfCallbacks`，在 headless Virtuoso 里未定义而中断。
+
+**手工执行**：
+
+```bash
+scp research/attachments/abConvertComponentParams.il ic618-local:/tmp/
+scp runs/<run>/solve/conv.config runs/<run>/solve/generic_convert.il ic618-local:/tmp/genconv/
+ssh ic618-local "cd /home/IC && timeout 180 virtuoso -nograph < /tmp/genconv/generic_convert.il"
+```
+
+**重要**：`fromLib/fromCell` 必须与 **被复制原理图** 里的器件一致。如果用 3.3V 源网表（smic18ee `n33e2r/p33e2r`）提约束，却复制 1.8V 原理图（`n18e2r/p18e2r`），换器件不会匹配；要么统一源网表与原理图器件，要么在 conv.config 里同时给两套映射。

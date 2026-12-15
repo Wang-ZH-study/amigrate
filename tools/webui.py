@@ -240,6 +240,84 @@ def job_pvt(_params: dict) -> None:
         job_log(f"❌ 失败：{e}")
 
 
+def _scp(local: Path, remote: str, timeout: int = 120) -> None:
+    p = subprocess.run(["scp", str(local), f"{SSH}:{remote}"], capture_output=True,
+                       text=True, timeout=timeout, **SUBKW)
+    if p.returncode != 0:
+        raise RuntimeError(f"scp 失败（{local.name}）：{(p.stderr or '')[-200:]}")
+
+
+def skill_convert(out_dir: Path, out_lib: str, out_cell: str) -> dict:
+    """在 VM 上执行 SKILL：复制 cell → 按 conv.config 换器件 → 写尺寸 → 回读校验。"""
+    res = {"ok": False, "cell": f"{out_lib}/{out_cell}", "masters": [], "log": []}
+
+    def log(msg: str) -> None:
+        res["log"].append(msg)
+        job_log(msg)
+
+    helper = ROOT / "research" / "attachments" / "abConvertComponentParams.il"
+    solve = out_dir / "solve"
+    conv = solve / "conv.config"
+    il = solve / "generic_convert.il"
+    if not (helper.exists() and conv.exists() and il.exists()):
+        log("⚠ 缺少 abConvertComponentParams.il / conv.config / generic_convert.il，跳过原理图生成")
+        return res
+    remote = f"/tmp/genconv-{int(time.time())}"
+    ssh(f"rm -rf {remote}; mkdir -p {remote}")
+    _scp(helper, "/tmp/abConvertComponentParams.il")
+    _scp(conv, f"{remote}/conv.config")
+    text = il.read_text(encoding="utf-8")
+    text = text.replace(str(conv).replace("\\", "/"), f"{remote}/conv.config")
+    if "/tmp/abConvertComponentParams.il" not in text:
+        text = text.replace("(setq src", '(load "/tmp/abConvertComponentParams.il")\n(setq src', 1)
+    tmp_il = solve / "generic_convert_vm.il"
+    tmp_il.write_text(text, encoding="utf-8", newline="\n")
+    _scp(tmp_il, f"{remote}/convert.il")
+
+    del_il = solve / "delete_cell.il"
+    del_il.write_text(
+        ';; 删除已存在的目标 cell\n(let (cv)\n'
+        f'  (setq cv (dbOpenCellViewByType "{out_lib}" "{out_cell}" "schematic" "schematic" "a"))\n'
+        '  (when cv (dbDeleteCellView cv) (printf "DELETED\\n"))\n'
+        '  (printf "DEL_DONE\\n")\n  (exit))\n', encoding="utf-8", newline="\n")
+    _scp(del_il, f"{remote}/del.il")
+
+    probe_il = solve / "probe_cell.il"
+    probe_il.write_text(
+        ';; 回读转换结果\n(let (cv)\n'
+        f'  (setq cv (dbOpenCellViewByType "{out_lib}" "{out_cell}" "schematic" "schematic" "r"))\n'
+        '  (if (null cv)\n      (printf "PROBE: cell not found\\n")\n'
+        '    (progn (printf "PROBE START\\n")\n'
+        '      (foreach inst cv~>instances\n'
+        '        (when (rexMatchp "^M" inst~>name)\n'
+        '          (printf "%s master=%s/%s w=%L l=%L fingers=%L\\n"\n'
+        '            inst~>name inst~>master~>libName inst~>master~>cellName\n'
+        '            (dbGet inst "w") (dbGet inst "l") (dbGet inst "fingers"))))\n'
+        '      (printf "PROBE DONE\\n"))))\n(exit)\n', encoding="utf-8", newline="\n")
+    _scp(probe_il, f"{remote}/probe.il")
+
+    ssh(f"sed -i 's/\\r$//' {remote}/*.il {remote}/conv.config /tmp/abConvertComponentParams.il")
+    rc, out = ssh(f"cd {VM_HOME} && timeout 120 virtuoso -nograph < {remote}/del.il > {remote}/del.log 2>&1; "
+                  f"grep -aE 'DELETED|DEL_DONE' {remote}/del.log | head -3", timeout=200)
+    log("清理旧 cell：" + (out.strip().splitlines()[-1] if out.strip() else "?"))
+    rc, out = ssh(f"cd {VM_HOME} && timeout 180 virtuoso -nograph < {remote}/convert.il > {remote}/conv.log 2>&1; "
+                  f"grep -aE 'generic convert|\\*Error\\*' {remote}/conv.log | head -6", timeout=260)
+    conv_log = out.strip()
+    log("SKILL 转换日志：" + (conv_log.replace("\n", " | ")[:400] if conv_log else "(空)"))
+    rc, out = ssh(f"cd {VM_HOME} && timeout 120 virtuoso -nograph < {remote}/probe.il > {remote}/probe.log 2>&1; "
+                  f"sed -n '/PROBE START/,/PROBE DONE/p' {remote}/probe.log", timeout=200)
+    masters = []
+    for line in out.splitlines():
+        s = line.strip()
+        if s.startswith("M") and "master=" in s:
+            masters.append(s)
+    res["masters"] = masters
+    res["ok"] = bool(masters) and all("tsmcN65/" in m or "smic13mmrf" in m for m in masters) \
+        and "generic convert done" in conv_log
+    log(f"回读结果：{len(masters)} 个 MOS 已转换" if masters else "⚠ 未回读到器件（转换可能失败）")
+    return res
+
+
 def job_generic(params: dict) -> None:
     """通用迁移：发现 PDK → 建表 → 源约束 → 反解 → SKILL 脚本（流式进度）。"""
     try:
@@ -296,16 +374,24 @@ def job_generic(params: dict) -> None:
         sj = out_dir / "summary.json"
         if sj.exists():
             summary = json.loads(sj.read_text(encoding="utf-8"))
+        # 最后一步：在 VM 上执行 SKILL，真正生成目标原理图
+        set_stage("执行 SKILL（生成原理图）", 90)
+        conv = skill_convert(out_dir, params.get("out_lib", "port_pilot"),
+                             params.get("out_cell", "OPA_D_generic"))
         set_stage("完成", 100)
         with STATE["lock"]:
             STATE["job"]["status"] = "done"
             STATE["job"]["result"] = {
                 "kind": "generic", "out_dir": str(out_dir), "files": files,
                 "sizes": summary.get("sizes"), "skill": summary.get("skill"),
-                "solved": summary.get("solved"),
+                "solved": summary.get("solved"), "conversion": conv,
                 "files_url": [f"/files?path={out_dir.relative_to(ROOT).as_posix()}/{x}" for x in files],
             }
-        job_log(f"✅ 通用迁移完成：{summary.get('solved', '?')} 个器件")
+        if conv.get("ok"):
+            job_log(f"✅ 通用迁移完成：{summary.get('solved', '?')} 个器件；"
+                    f"原理图已生成 {conv['cell']}（{len(conv['masters'])} 个 MOS）")
+        else:
+            job_log(f"⚠ 通用迁移完成：{summary.get('solved', '?')} 个器件；但原理图未生成成功，见上方日志")
     except Exception as e:  # noqa: BLE001
         with STATE["lock"]:
             STATE["job"]["status"] = "error"

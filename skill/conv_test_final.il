@@ -1,0 +1,18 @@
+;; conv_test_final.il — 用正确格式 conv.config 测试换器件，并打印结果
+(load "/tmp/abConvertComponentParams.il")
+(printf "\n=== CONV FINAL START\n")
+(setq src (dbOpenCellViewByType "weekfour_last" "OPA_D" "schematic" "schematic" "r"))
+(when (ddGetObj "port_pilot" "OPA_D_tsmc33e")
+  (dbDeleteCellView (dbOpenCellViewByType "port_pilot" "OPA_D_tsmc33e" "schematic" "schematic" "a")))
+(setq dst (dbCopyCellView src "port_pilot" "OPA_D_tsmc33e" "schematic"))
+(setq dst (dbOpenCellViewByType "port_pilot" "OPA_D_tsmc33e" "schematic" "schematic" "a"))
+(printf "dst=%L\n" dst)
+(setq changed (abConvertComponentParams "/tmp/genconv/conv.config" dst))
+(printf "changed=%L\n" changed)
+(foreach inst dst~>instances
+  (when (rexMatchp "^M" inst~>name)
+    (printf "%s -> %s/%s\n" inst~>name inst~>master~>libName inst~>master~>cellName)))
+(schCheck dst)
+(dbSave dst)
+(printf "=== CONV FINAL DONE\n")
+(exit)
