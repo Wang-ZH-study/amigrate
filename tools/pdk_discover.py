@@ -100,11 +100,13 @@ def probe_file(path: str) -> dict:
 
 
 def infer_voltage(name: str, default: float = 1.8) -> float:
-    m = re.match(r'^[np](\d{2})', name)
+    low = name.lower()
+    m = re.search(r'[np]ch[_\s]*(\d{2})', low) or re.search(r'^[np](\d{2})', low) \
+        or re.search(r'_(\d{2})(?:_|$)', low)
     if not m:
         return default
     code = m.group(1)
-    table = {"12": 1.2, "18": 1.8, "25": 2.5, "33": 3.3, "50": 5.0, "65": 1.0}
+    table = {"10": 1.0, "12": 1.2, "18": 1.8, "25": 2.5, "33": 3.3, "50": 5.0, "65": 1.0}
     return table.get(code, default)
 
 
@@ -233,8 +235,8 @@ def main(argv: list[str]) -> int:
         "vdd": a.vdd,
         "vgs_max": min(infer_voltage(devs.get("n", "n18")), a.vdd),
         "Ls": [0.5, 1.0, 2.0],
-        "vds": [0.3, 0.9],
-        "vsb": [0.0, 0.3],
+        "vds": ([0.5, 1.5, 2.5] if a.vdd >= 3.0 else [0.3, 0.9]),
+        "vsb": ([0.0, 1.0] if a.vdd >= 3.0 else [0.0, 0.3]),
         "vgs_step": 0.05,
         "inst_extra": " mr=1 mismod=0" if "_mis_ckt" in json.dumps(devs) else "",
         "as_ad": False,
