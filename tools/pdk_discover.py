@@ -60,7 +60,7 @@ def find_models(pdk_root: str) -> list[str]:
 
 def probe_file(path: str) -> dict:
     rc, out = ssh(f"grep -l 'section' {shq(path)} 2>/dev/null; "
-                  f"grep -oE 'section[= ]+[A-Za-z0-9_]+' {shq(path)} 2>/dev/null | sort -u | head -40; "
+                  f"grep -oE 'section[= ]+[A-Za-z0-9_]+' {shq(path)} 2>/dev/null | sort -u | head -2000; "
                   f"echo '---SUBCKT'; grep -iE '^[[:space:]]*(inline[[:space:]]+)?subckt[[:space:]]+' {shq(path)} 2>/dev/null | head -160; "
                   f"echo '---MODEL'; grep -iE '^\\s*(model|\\.model)\\s+' {shq(path)} 2>/dev/null | head -120; "
                   f"echo '---PARAM'; grep -ioE 'parameters?\\s+(avth|atox|axl|au0|tox)[_A-Za-z0-9]*\\s*=\\s*[0-9.eE+-]+' "
@@ -203,9 +203,24 @@ def main(argv: list[str]) -> int:
     includes = [f'include "{mfile}" section={a.corner if a.corner in corners else (corners[0] if corners else "tt")}']
     if dfile != mfile:
         includes.append(f'include "{dfile}"')
+    # 某些 PDK（如 TSMC）的模型文件是 library，官方用法是 include 同目录的 toplevel.scs
+    # 并选 <corner>_lib 段（例如 tt_lib），否则会缺参数/模型。
+    toplevel = mfile.rsplit("/", 1)[0] + "/toplevel.scs"  # 保持 POSIX 路径（VM 上）
+    cfg_extra = {}
+    if os.path.abspath(toplevel) != os.path.abspath(mfile):
+        tinfo = probe_file(toplevel)  # 远端文件，靠 ssh grep 探测
+        lib_sections = [c for c in tinfo["corners"] if c.endswith("_lib")]
+        if lib_sections:
+            want = f"{a.corner}_lib"
+            chosen = want if want in lib_sections else ("tt_lib" if "tt_lib" in lib_sections else lib_sections[0])
+            includes = [f'include "{toplevel}" section={chosen}']
+            cfg_extra = {"toplevel": toplevel, "toplevel_section": chosen,
+                         "corner": chosen[:-4] if chosen.endswith("_lib") else chosen}
+            print(f"检测到 toplevel.scs → 使用 include section={chosen}")
     info = {**info, "corners": corners}
 
     cfg = {
+        **cfg_extra,
         "pdk": a.pdk,
         "root": pdk_root,
         "model_file": mfile,

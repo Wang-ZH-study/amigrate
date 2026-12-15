@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python
+#!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """通用化尺寸反解：源约束表 + 目标 PDK 通用器件表 → 目标尺寸 + SKILL 转换脚本。
 
@@ -63,7 +63,17 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--lut", type=Path, required=True)
     ap.add_argument("--constraints", type=Path, required=True)
     ap.add_argument("--out", type=Path, default=ROOT / "runs" / "2026-11-27-generic" / "solve")
+    ap.add_argument("--src-lib", default=None, help="源原理图库（默认取 cfg/src_lib 或 weekfour_last）")
+    ap.add_argument("--src-cell", default=None, help="源原理图名（默认取 cfg/src_cell 或 OPA_D）")
+    ap.add_argument("--tgt-lib", default="smic13mmrf_1233",
+                    help="目标器件 OA 库：13mmrf 用 smic13mmrf_1233，TSMC 用 tsmcN65")
+    ap.add_argument("--out-lib", default="port_pilot", help="输出原理图所在库")
+    ap.add_argument("--out-cell", default="OPA_D_generic", help="输出原理图名")
     a = ap.parse_args(argv)
+    if not a.src_lib:
+        a.src_lib = "weekfour_last"
+    if not a.src_cell:
+        a.src_cell = "OPA_D"
     cfg = json.loads(a.cfg.read_text(encoding="utf-8"))
     lut = load_lut(a.lut)
     cons = list(csv.DictReader(a.constraints.open(encoding="utf-8-sig")))
@@ -116,17 +126,17 @@ def main(argv: list[str]) -> int:
     conv_lines = ["# source_master target_cell target_master convert_params"]
     for m in src_masters:
         tgt = next(r for r in rows if r["src_master"] == m)["tgt_master"]
-        conv_lines.append(f'{m} smic13mmrf_1233 {tgt} "w l fingers m"')
+        conv_lines.append(f'{m} {a.tgt_lib} {tgt} "w l fingers m"')
     (a.out / "conv.config").write_text("\n".join(conv_lines) + "\n", encoding="utf-8")
 
     # SKILL 脚本：复制 cellview → 换器件 → 写尺寸（与已验证 pilot7 流程一致）
     good = [r for r in rows if r.get("status") == "ok"]
     il = [
         ";; generic_convert.il —— 由 solve_generic.py 生成（源→目标 复制 + 换器件 + 写尺寸）",
-        f'(setq src (dbOpenCellViewByType "{cfg.get("src_lib", "weekfour_last")}" '
-        f'"{cfg.get("src_cell", "OPA_D")}" "schematic" "schematic" "r"))',
-        '(setq dst (dbCopyCellView src "port_pilot" "OPA_D_generic" "schematic"))',
-        '(setq dst (dbOpenCellViewByType "port_pilot" "OPA_D_generic" "schematic" "schematic" "a"))',
+        f'(setq src (dbOpenCellViewByType "{a.src_lib}" '
+        f'"{a.src_cell}" "schematic" "schematic" "r"))',
+        f'(setq dst (dbCopyCellView src "{a.out_lib}" "{a.out_cell}" "schematic"))',
+        f'(setq dst (dbOpenCellViewByType "{a.out_lib}" "{a.out_cell}" "schematic" "schematic" "a"))',
         f'(setq changed (abConvertComponentParams "{str(a.out / "conv.config").replace(chr(92), "/")}" dst))',
         "(foreach row (list",
     ]

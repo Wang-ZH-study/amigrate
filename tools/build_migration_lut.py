@@ -152,7 +152,7 @@ def parse_blocks(path: Path, sweep_name: str = "VGS") -> list[dict]:
 
 def run_slices(pdk: str, jobs: list[tuple[str, Path]], work: Path) -> None:
     """把 deck 送进 VM 并行跑，拉回 raws。"""
-    remote = f"/tmp/lutbuild-{pdk}"
+    remote = f"/tmp/lutbuild-{re.sub(r'[^A-Za-z0-9_.-]', '_', pdk)}"
     subprocess.run(["ssh", VN, f"rm -rf {remote} && mkdir -p {remote}/decks {remote}/raws"],
                    check=True)
     deck_dir = work / "decks"

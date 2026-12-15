@@ -61,3 +61,55 @@
 - VDD 改变后必须**重新发现 + 重新建表**；"快速验证"复用旧表时 VDD 不生效，流程会打印警告；
 - 源设计的偏置约束（Id/gm/Aint）来自源网表，不随目标 VDD 变化；改 VDD 只改目标器件表与验证环境；
 - 若 VDD 低于器件阈值/饱和余量，F0–F4 的电压余量判据会直接报不可行。
+
+## 6. 迁移到 TSMC 65nm（tsmcN65）怎么设置（2026-12-15 实测）
+
+TSMC PDK 与 13mmrf 的模型组织不同：模型文件是 library，官方用法是 include 同目录的
+`toplevel.scs` 并选 `<corner>_lib` 段（如 `tt_lib`），否则会报 undefined model / unknown parameter。
+`pdk_discover.py` 已能自动识别这种结构（检测到 toplevel.scs 就切换）。
+
+**目标参数**
+
+| 项 | 1.8V 方案（推荐先试） | 2.5V 方案 |
+|---|---|---|
+| 目标 PDK（Tech 目录） | `TSMC-65nm(OA)` | 同左 |
+| 器件（n/p） | `nch_18` / `pch_18` | `nch` / `pch`（或 nch_25/pch_25） |
+| VDD | 1.8 | 2.5 |
+| 目标器件库（conv.config） | `tsmcN65` | `tsmcN65` |
+| 输出库 / 输出 cell | `port_pilot` / `OPA_D_tsmc` | 同左 |
+| 模型 include | `toplevel.scs` section=tt_lib（自动） | 同左 |
+
+**CLI**
+
+```bash
+# 1) 发现（自动切到 toplevel/tt_lib）
+python tools/pdk_discover.py --pdk "TSMC-65nm(OA)" --devs nch_18 pch_18 --vdd 1.8 \
+    --out runs/2026-12-15-tsmc/discover
+
+# 2) 建表（pilot 快；正式把 --pilot 去掉，网格见 cfg）
+python tools/build_lut_generic.py --cfg "runs/2026-12-15-tsmc/discover/TSMC-65nm(OA).json" \
+    --out runs/2026-12-15-tsmc/lut
+
+# 3) 源约束（首次或源设计变化时）
+python tools/source_constraints.py --net runs/2026-11-25-io18-ac/src_net.scs
+
+# 4) 反解 + SKILL（注意 --tgt-lib tsmcN65）
+python tools/generic_flow.py --cfg "runs/2026-12-15-tsmc/discover/TSMC-65nm(OA).json" \
+    --lut runs/2026-12-15-tsmc/lut/lut_TSMC-65nm(OA).csv \
+    --constraints runs/2026-11-27-generic/constraints/constraints.csv \
+    --tgt-lib tsmcN65 --out-lib port_pilot --out-cell OPA_D_tsmc \
+    --out runs/2026-12-15-tsmc/flow
+```
+
+**网页版第 4 节填法**：目标 PDK=`TSMC-65nm(OA)`；n器件=`nch_18`；p器件=`pch_18`；
+目标器件库=`tsmcN65`；输出库=`port_pilot`；输出原理图名=`OPA_D_tsmc`；勾"自定义 VDD"填 1.8；
+**不要勾"快速验证"**（那是 13mmrf 的缓存表，器件/模型不通用）。
+
+**产物与下一步**
+
+- `sizes.csv`：8 个器件尺寸（pilot 网格下残差 0.17–1.28，正式需完整建表）；
+- `conv.config`：`n18e2r → tsmcN65/nch_18`、`p18e2r → tsmcN65/pch_18`；
+- `generic_convert.il`：复制 `weekfour_last/OPA_D` → `port_pilot/OPA_D_tsmc`，换器件并写尺寸；
+- SKILL 执行需在 Virtuoso 里跑（`timeout 180 virtuoso -nograph < generic_convert.il`），
+  并确认 `tsmcN65` 库里存在 `nch_18/pch_18` 单元；
+- 注意：现有 PVT/蒙卡网表生成器仍写死 13mmrf 模型 include，TSMC 的验收仿真要按 `toplevel.scs section=tt_lib` 重新生成测试台。

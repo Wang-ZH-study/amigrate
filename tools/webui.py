@@ -257,6 +257,12 @@ def job_generic(params: dict) -> None:
             cmd += ["--n-dev", params["n_dev"]]
         if params.get("p_dev"):
             cmd += ["--p-dev", params["p_dev"]]
+        if params.get("tgt_lib"):
+            cmd += ["--tgt-lib", params["tgt_lib"]]
+        if params.get("out_lib"):
+            cmd += ["--out-lib", params["out_lib"]]
+        if params.get("out_cell"):
+            cmd += ["--out-cell", params["out_cell"]]
         if params.get("vdd") is not None:
             cmd += ["--vdd", str(params["vdd"])]
         if params.get("quick"):
@@ -453,6 +459,9 @@ pre{background:#0f172a;color:#d7e2f1;padding:12px;border-radius:8px;max-height:3
 <div><label>n 器件（可选）</label><input id="g_ndev" placeholder="n33_mis_ckt"></div>
 <div><label>p 器件（可选）</label><input id="g_pdev" placeholder="p33_mis_ckt"></div>
 <div><label>目标 VDD（V）</label><input id="g_vdd" value="1.8" disabled></div>
+<div><label>目标器件库</label><input id="g_tlib" value="smic13mmrf_1233"></div>
+<div><label>输出库</label><input id="g_olib" value="port_pilot"></div>
+<div><label>输出原理图名</label><input id="g_ocell" value="OPA_D_generic"></div>
 </div>
 <div style="margin-top:10px">
 <label style="display:inline;color:var(--muted)"><input type="checkbox" id="g_vdd_en" style="width:auto" onchange="document.getElementById('g_vdd').disabled=!this.checked"> 自定义 VDD（默认 1.8V）</label>
@@ -497,7 +506,7 @@ $('#start').onclick=()=>start('convert',{src_lib:$('#src_lib').value,src_cell:$(
   src_pdk:$('#src_pdk').value,out_lib:$('#out_lib').value,out_cell:$('#out_cell').value,
   tgt_pdk:$('#tgt_pdk').value});
 $('#pvt').onclick=()=>start('pvt',{});
-$('#generic').onclick=()=>start('generic',{src_net:$('#g_net').value,tgt_pdk:$('#g_pdk').value,n_dev:$('#g_ndev').value,p_dev:$('#g_pdev').value,quick:$('#g_quick').checked,vdd: $('#g_vdd_en').checked ? parseFloat($('#g_vdd').value) : null});
+$('#generic').onclick=()=>start('generic',{src_net:$('#g_net').value,tgt_pdk:$('#g_pdk').value,n_dev:$('#g_ndev').value,p_dev:$('#g_pdev').value,quick:$('#g_quick').checked,vdd: $('#g_vdd_en').checked ? parseFloat($('#g_vdd').value) : null,tgt_lib:$('#g_tlib').value,out_lib:$('#g_olib').value,out_cell:$('#g_ocell').value});
 async function poll(){ const d=await (await fetch('/api/job')).json();
   $('#bar').style.width=(d.pct||0)+'%';
   $('#stage').textContent=(d.stage||'')+'  '+(d.pct||0)+'%';

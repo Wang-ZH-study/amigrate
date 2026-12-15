@@ -53,6 +53,9 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--lut", type=Path, default=None)
     ap.add_argument("--constraints", type=Path, default=None)
     ap.add_argument("--vdd", type=float, default=1.8, help="目标供电电压（V）")
+    ap.add_argument("--tgt-lib", default="smic13mmrf_1233", help="目标器件 OA 库（13mmrf: smic13mmrf_1233；TSMC: tsmcN65）")
+    ap.add_argument("--out-lib", default="port_pilot", help="输出原理图所在库")
+    ap.add_argument("--out-cell", default="OPA_D_generic", help="输出原理图名")
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args(argv)
     out = Path(str(a.out).replace("\\", "/"))
@@ -100,7 +103,9 @@ def main(argv: list[str]) -> int:
     # 4. 反解尺寸
     print("STAGE 4/5 通用反解尺寸", flush=True)
     rc, _ = run(["tools/solve_generic.py", "--cfg", str(a.cfg), "--lut", str(a.lut),
-                 "--constraints", str(a.constraints), "--out", str(out / "solve")])
+                 "--constraints", str(a.constraints), "--out", str(out / "solve"),
+                 "--src-lib", a.src_lib, "--src-cell", a.src_cell,
+                 "--tgt-lib", a.tgt_lib, "--out-lib", a.out_lib, "--out-cell", a.out_cell])
     if rc != 0:
         print("❌ 反解失败")
         return 1
@@ -113,6 +118,9 @@ def main(argv: list[str]) -> int:
         "src": f"{a.src_lib}/{a.src_cell}",
         "src_net": str(a.src_net),
         "tgt_pdk": a.tgt_pdk,
+        "tgt_lib": a.tgt_lib,
+        "out_lib": a.out_lib,
+        "out_cell": a.out_cell,
         "vdd": cfg.get("vdd", a.vdd),
         "cfg": str(a.cfg),
         "lut": str(a.lut),
